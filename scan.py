@@ -212,7 +212,7 @@ def write(hits, ok):
     pathlib.Path("site/index.html").write_text(PAGE.replace("__DATA__", data), encoding="utf-8")
 
 PAGE = r"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Divergence Scanner</title><style>
+<title>Divergence Scanner</title><script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script><style>
 :root{--bg:#f4f5f2;--card:#fff;--ink:#17211d;--mute:#5e6b65;--line:#dde2de;--acc:#0e6b58;--dot:#b3372f}
 @media(prefers-color-scheme:dark){:root{--bg:#101513;--card:#19201d;--ink:#e8eeea;--mute:#9aa8a1;--line:#2c3732;--acc:#4cc2a6;--dot:#f0857b}}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}main{max-width:640px;margin:0 auto;padding:16px}
@@ -221,10 +221,11 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans
 a.go,button.on{background:var(--acc);color:var(--bg);border-color:var(--acc)}svg{width:100%;height:auto}summary{cursor:pointer}ul{padding-left:20px}
 </style></head><body><main><h1>Divergence Scanner</h1><p class="m" id="info"></p><a class="go" id="run" target="_blank">🔍 Run a new scan</a>
 <p class="m">Tap, sign in to GitHub, press "Run workflow", then reload this page in about 15 minutes. It also scans automatically each day.</p>
-<div id="mk"></div><div id="sz"></div><div id="list"></div>
+<div id="mk"></div><div id="sz"></div><div><button id="all"></button><button id="pdf">📄 PDF &amp; share</button></div><p class="m" id="pst" role="status"></p><div id="list"></div>
 <p class="m">Score: divergence class (C 12, B 24, A 36, triple B 48, triple A 60) plus confirmations shown on each card. A study shortlist only, not financial advice. Check each chart yourself. Data: Yahoo Finance, may have errors or gaps.</p></main>
 <script>
-const D=__DATA__,$=i=>document.getElementById(i);let M="US",S="All";
+const D=__DATA__,$=i=>document.getElementById(i);let M="US",S="All",A=false;
+const top10=m=>D.hits.filter(x=>x.market===m&&(S==="All"||x.size===S)).slice(0,10);
 const esc=t=>String(t).replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
 const h=location.hostname.split(".")[0],repo=location.pathname.split("/")[1];
 $("run").href="https://github.com/"+h+"/"+repo+"/actions/workflows/scan.yml";
@@ -234,11 +235,41 @@ return `<text x="8" y="${y0+6}" fill="var(--mute)" font-size="18">${label}</text
 +`<polyline fill="none" stroke="var(--acc)" stroke-width="4" points="${pts.map(p=>X(p[0])+","+Y(p[1])).join(" ")}"/>`+pts.map(p=>`<circle cx="${X(p[0])}" cy="${Y(p[1])}" r="7" fill="var(--dot)"/>`).join("")}
 function bar(el,opts,cur,set){$(el).replaceChildren(...opts.map(([k,t])=>{const b=document.createElement("button");b.textContent=t;if(k===cur)b.className="on";b.onclick=()=>{set(k);draw()};return b}))}
 function draw(){bar("mk",[["US","US market"],["SG","SGX"]],M,k=>M=k);bar("sz",["All","Large","Medium","Small"].map(x=>[x,x]),S,k=>S=k);
-const r=D.hits.filter(x=>x.market===M&&(S==="All"||x.size===S)).slice(0,10);
-$("list").innerHTML=r.length?r.map((x,i)=>{const c=x.chart;return `<details${i?"":" open"}><summary><b>${i+1}. ${esc(x.symbol)}</b> · score ${x.score}<br>${esc(x.name)}<br><span class="m">${esc(x.headline)} · ${x.index} ${x.size} · ${x.price} on ${x.date}</span></summary>
+const r=top10(M);$("all").textContent=A?"▲ Hide all":"▼ Show all";
+$("list").innerHTML=r.length?r.map((x,i)=>{const c=x.chart;return `<details${A?" open":""}><summary><b>${i+1}. ${esc(x.symbol)}</b> · score ${x.score}<br>${esc(x.name)}<br><span class="m">${esc(x.headline)} · ${x.index} ${x.size} · ${x.price} on ${x.date}</span></summary>
 <svg viewBox="0 0 600 230">${panel(c.price,c.pts.map(p=>[p,c.price[p]]),8,"Price")}${panel(c.ind,c.pts.map((p,j)=>[p,c.vals[j]]),122,esc(c.name))}</svg>
 <ul>${x.why.map(w=>`<li>${esc(w[1])} <span class="m">(${w[0]>0?"+":""}${w[0]})</span></li>`).join("")}</ul>
 <p class="m">${x.trend.map(t=>t[0]+": "+(x.price>t[1]?"above":"below")+" "+(+t[1]).toFixed(2)).join("<br>")}</p></details>`}).join(""):'<div class="c">No matches in this group today.</div>'}
+$("all").onclick=()=>{A=!A;draw()};
+// PDF: top 10 US and top 10 SGX for the chosen size, everything expanded
+const clean=t=>String(t).replace(/[\u2018\u2019]/g,"'").replace(/[\u201c\u201d]/g,'"').replace(/[\u2013\u2014]/g,"-").replace(/[^\x20-\x7e\xa0-\xff]/g,"");
+function pdfName(){const [d,mon,y]=D.time.split(" "),m="JanFebMarAprMayJunJulAugSepOctNovDec".indexOf(mon)/3+1;return `Divergence patterns on ${d.padStart(2,"0")}${String(m).padStart(2,"0")}${y}.pdf`}
+function makePdf(){
+ const doc=new window.jspdf.jsPDF({unit:"mm",format:"a4"});let y=16;
+ const room=h=>{if(y+h>284){doc.addPage();y=16}};
+ const text=(t,size=10,bold=false,grey=false)=>{doc.setFont("helvetica",bold?"bold":"normal");doc.setFontSize(size);doc.setTextColor(grey?95:20);
+  doc.splitTextToSize(clean(t),180).forEach(l=>{room(size*.5);doc.text(l,15,y);y+=size*.46})};
+ const panel=(v,pts,label)=>{const lo=Math.min(...v),hi=Math.max(...v),X=i=>15+i*180/(v.length-1),Y=n=>y+21-(n-lo)/((hi-lo)||1)*17;
+  doc.setFontSize(8);doc.setTextColor(95);doc.text(clean(label),15,y+3);
+  doc.setDrawColor(40);doc.setLineWidth(.3);v.slice(1).forEach((n,i)=>doc.line(X(i),Y(v[i]),X(i+1),Y(n)));
+  doc.setDrawColor(14,107,88);doc.setLineWidth(.8);pts.slice(1).forEach((q,i)=>doc.line(X(pts[i][0]),Y(pts[i][1]),X(q[0]),Y(q[1])));
+  doc.setFillColor(179,55,47);pts.forEach(q=>doc.circle(X(q[0]),Y(q[1]),1.1,"F"));y+=27};
+ text("Divergence patterns",18,true);text("Scanned "+D.time+" · size: "+S,10,false,true);
+ text("A study shortlist only, not financial advice. Check each chart yourself. Data: Yahoo Finance, may have errors or gaps.",9,false,true);
+ [["US","US market"],["SG","SGX"]].forEach(([m,title])=>{y+=4;room(90);text(title,14,true);const r=top10(m);
+  if(!r.length)text("No matches in this group.");
+  r.forEach((x,i)=>{y+=3;room(82);const c=x.chart;text(`${i+1}. ${x.symbol}  ${x.name}  (score ${x.score})`,12,true);
+   text(`${x.headline} · ${x.index} ${x.size} · ${x.price} on ${x.date}`,9,false,true);y+=1;
+   panel(c.price,c.pts.map(p=>[p,c.price[p]]),"Price");panel(c.ind,c.pts.map((p,j)=>[p,c.vals[j]]),c.name);
+   x.why.forEach(w=>text("- "+w[1]+" ("+(w[0]>0?"+":"")+w[0]+")",9));
+   text(x.trend.map(t=>t[0]+": "+(x.price>t[1]?"above":"below")+" "+(+t[1]).toFixed(2)).join(" | "),9,false,true)})});
+ return doc;
+}
+$("pdf").onclick=async()=>{const st=$("pst");
+ if(!window.jspdf){st.textContent="The PDF tool did not load. Check your internet and reload.";return}
+ const doc=makePdf(),name=pdfName(),file=new File([doc.output("blob")],name,{type:"application/pdf"});
+ if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file],title:name.slice(0,-4)});st.textContent="";return}catch(e){if(e.name==="AbortError")return}}
+ doc.save(name);st.textContent="Saved to your downloads: "+name};
 draw();
 </script></body></html>"""
 
