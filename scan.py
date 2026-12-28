@@ -221,7 +221,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans
 a.go,button.on{background:var(--acc);color:var(--bg);border-color:var(--acc)}svg{width:100%;height:auto}summary{cursor:pointer}ul{padding-left:20px}
 </style></head><body><main><h1>Divergence Scanner</h1><p class="m" id="info"></p><a class="go" id="run" target="_blank">🔍 Run a new scan</a>
 <p class="m">Tap, sign in to GitHub, press "Run workflow", then reload this page in about 15 minutes. It also scans automatically each day.</p>
-<div id="mk"></div><div id="sz"></div><div><button id="all"></button><button id="pdf">📄 PDF &amp; share</button></div><p class="m" id="pst" role="status"></p><div id="list"></div>
+<div id="mk"></div><div id="sz"></div><div><button id="all"></button><button id="dl">⬇️ Download PDF</button><button id="pdf">📤 Share PDF</button></div><p class="m" id="pst" role="status"></p><div id="list"></div>
 <p class="m">Score: divergence class (C 12, B 24, A 36, triple B 48, triple A 60) plus confirmations shown on each card. A study shortlist only, not financial advice. Check each chart yourself. Data: Yahoo Finance, may have errors or gaps.</p></main>
 <script>
 const D=__DATA__,$=i=>document.getElementById(i);let M="US",S="All",A=false;
@@ -265,11 +265,13 @@ function makePdf(){
    text(x.trend.map(t=>t[0]+": "+(x.price>t[1]?"above":"below")+" "+(+t[1]).toFixed(2)).join(" | "),9,false,true)})});
  return doc;
 }
-$("pdf").onclick=async()=>{const st=$("pst");
- if(!window.jspdf){st.textContent="The PDF tool did not load. Check your internet and reload.";return}
+function ready(){if(window.jspdf)return true;$("pst").textContent="The PDF tool did not load. Check your internet and reload.";return false}
+function save(doc){const name=pdfName();doc.save(name);$("pst").textContent="Saved to your downloads: "+name}
+$("dl").onclick=()=>{if(ready())save(makePdf())};
+$("pdf").onclick=async()=>{if(!ready())return;
  const doc=makePdf(),name=pdfName(),file=new File([doc.output("blob")],name,{type:"application/pdf"});
- if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file],title:name.slice(0,-4)});st.textContent="";return}catch(e){if(e.name==="AbortError")return}}
- doc.save(name);st.textContent="Saved to your downloads: "+name};
+ if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file],title:name.slice(0,-4)});$("pst").textContent="";return}catch(e){if(e.name==="AbortError")return}}
+ save(doc)};
 draw();
 </script></body></html>"""
 
